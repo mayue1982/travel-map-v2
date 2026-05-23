@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>华夏万里征途 - 动态旅行轨迹交互地图 (自适应极境版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Leaflet Map CSS & JS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts Inter & Noto Sans SC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans SC', sans-serif;
+            overflow: hidden;
+            touch-action: pan-x pan-y;
+        }
+        /* 美化Leaflet地图默认样式 */
+        .leaflet-container {
+            background: #0b0f19;
+        }
+        .leaflet-bar {
+            border: none !important;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3) !important;
+        }
+        .leaflet-bar a {
+            background-color: rgba(17, 24, 39, 0.9) !important;
+            color: #f3f4f6 !important;
+            border-bottom: 1px solid rgba(255,255,255,0.1) !important;
+            transition: all 0.2s;
+        }
+        .leaflet-bar a:hover {
+            background-color: #3b82f6 !important;
+            color: #ffffff !important;
+        }
+        /* 隐藏地图版权（使界面更整洁） */
+        .leaflet-control-attribution {
+            display: none !important;
+        }
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(31, 41, 55, 0.3);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.4);
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(156, 163, 175, 0.7);
+        }
+        /* 呼吸光晕动画，用于当前停靠点 */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.6); opacity: 0; }
+            50% { opacity: 0.6; }
+            100% { transform: scale(1.8); opacity: 0; }
+        }
+        .pulse-effect {
+            position: relative;
+        }
+        .pulse-effect::after {
+            content: '';
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            top: 0;
+            left: 0;
+            background: inherit;
+            border-radius: 50%;
+            animation: pulse-ring 1.8s cubic-bezier(0.215, 0.610, 0.355, 1) infinite;
+        }
+        /* 霓虹虚线流动动画，用于规划路线 */
+        @keyframes dash {
+            to {
+                stroke-dashoffset: -40;
+            }
+        }
+        .route-path-flow {
+            stroke-dasharray: 10, 10;
+            animation: dash 5s linear infinite;
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 h-screen w-screen relative flex flex-col md:flex-row">
+
+    <!-- 左侧控制面板 & 日志展示（移动端占高50%，桌面端占全屏宽420px） -->
+    <aside class="w-full md:w-[420px] h-[50vh] md:h-screen bg-slate-900/95 backdrop-blur-md border-b md:border-b-0 md:border-r border-slate-800 flex flex-col z-[1000] shadow-2xl overflow-hidden shrink-0">
+        <!-- 头部标题（防止在小屏幕上缩水） -->
+        <div class="p-4 md:p-6 border-b border-slate-800 bg-slate-950/50 flex items-center justify-between shrink-0">
+            <div>
+                <span class="text-[10px] md:text-xs font-bold text-blue-500 uppercase tracking-widest block mb-0.5">Epic Road Trip Odyssey</span>
+                <h1 class="text-lg md:text-xl font-black bg-clip-text text-transparent bg-gradient-to-r from-blue-400 via-teal-400 to-emerald-400">华夏大环线 · 极境版</h1>
+            </div>
+            <div class="h-9 w-9 md:h-10 md:w-10 rounded-full bg-blue-500/10 flex items-center justify-center border border-blue-500/20 shrink-0">
+                <i class="fa-solid fa-compass text-blue-400 animate-spin" style="animation-duration: 10s;"></i>
+            </div>
+        </div>
+
+        <!-- 当前站点核心仪表盘（在移动端单行横排，在桌面端双行2x2） -->
+        <div class="p-3 md:p-4 bg-gradient-to-b from-slate-950/30 to-transparent border-b border-slate-800 shrink-0">
+            <div class="grid grid-cols-4 md:grid-cols-2 gap-2">
+                <div class="bg-slate-800/40 p-1.5 md:p-3 rounded-lg md:rounded-xl border border-slate-700/50 flex flex-col justify-center min-w-0">
+                    <span class="text-[9px] md:text-xs text-slate-400 block mb-0.5 truncate"><i class="fa-solid fa-location-dot text-rose-500 mr-0.5 md:mr-1"></i>位置</span>
+                    <span id="stat-city" class="text-xs md:text-base font-bold text-slate-100 truncate block">北京</span>
+                </div>
+                <div class="bg-slate-800/40 p-1.5 md:p-3 rounded-lg md:rounded-xl border border-slate-700/50 flex flex-col justify-center min-w-0">
+                    <span class="text-[9px] md:text-xs text-slate-400 block mb-0.5 truncate"><i class="fa-solid fa-mountain text-amber-500 mr-0.5 md:mr-1"></i>海拔</span>
+                    <span id="stat-elevation" class="text-xs md:text-base font-bold text-amber-400 truncate">44 米</span>
+                </div>
+                <div class="bg-slate-800/40 p-1.5 md:p-3 rounded-lg md:rounded-xl border border-slate-700/50 flex flex-col justify-center min-w-0">
+                    <span class="text-[9px] md:text-xs text-slate-400 block mb-0.5 truncate"><i class="fa-solid fa-route text-cyan-400 mr-0.5 md:mr-1"></i>路程</span>
+                    <span id="stat-distance" class="text-xs md:text-base font-bold text-cyan-400 truncate">0 公里</span>
+                </div>
+                <div class="bg-slate-800/40 p-1.5 md:p-3 rounded-lg md:rounded-xl border border-slate-700/50 flex flex-col justify-center min-w-0">
+                    <span class="text-[9px] md:text-xs text-slate-400 block mb-0.5 truncate"><i class="fa-solid fa-clock text-emerald-400 mr-0.5 md:mr-1"></i>天数</span>
+                    <span id="stat-days" class="text-xs md:text-base font-bold text-emerald-400 truncate">第 1 天</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- 动态日志与时间轴可滚动区 -->
+        <div class="flex-1 overflow-y-auto p-4 space-y-4">
+            <!-- 故事详情 -->
+            <div class="bg-slate-950/50 p-3.5 md:p-4 rounded-xl border border-slate-800/80 hover:border-blue-500/30 transition-all duration-300">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="text-[10px] font-bold text-blue-400 tracking-wider uppercase px-2 py-0.5 rounded bg-blue-500/10">路书备忘录</span>
+                    <span class="text-[10px] text-slate-400" id="card-tag">第一站</span>
+                </div>
+                <h3 class="text-sm md:text-md font-bold text-slate-200 mb-1.5" id="card-title">北京 · 盛大启航</h3>
+                <p class="text-xs md:text-sm text-slate-400 leading-relaxed mb-3.5" id="card-desc">
+                    旅程的始发地，整理行囊，检查车况。我们将横跨半个中国，征服国道318与茫茫大西北，完成这场壮丽的人生挑战。
+                </p>
+                <!-- 特色高光 -->
+                <div class="bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
+                    <span class="text-[10px] text-slate-500 block mb-0.5">沿途亮点 / 地方风味：</span>
+                    <p class="text-[11px] font-semibold text-teal-400" id="card-highlights">
+                        故宫、天安门、北京烤鸭、老北京炸酱面
+                    </p>
+                </div>
+            </div>
+
+            <!-- 自适应海拔剖面图 -->
+            <div class="bg-slate-950/50 p-3.5 rounded-xl border border-slate-800/80">
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-[10px] font-bold text-amber-400"><i class="fa-solid fa-chart-area mr-1"></i>海拔走势 (含探秘岔路)</span>
+                    <span class="text-[9px] text-slate-500">最高：唐古拉山 5231m</span>
+                </div>
+                <div class="h-20 md:h-24 w-full bg-slate-900/60 rounded border border-slate-800 flex items-end p-1 overflow-hidden relative" id="elevation-chart">
+                    <!-- 动态生成海拔阶梯柱状图 -->
+                </div>
+            </div>
+
+            <!-- 路线大纲进度表 -->
+            <div class="space-y-2">
+                <span class="text-[10px] font-bold text-slate-400 block mb-1">千里征途路线轨迹</span>
+                <div class="relative pl-5 border-l-2 border-slate-800 space-y-3 ml-2" id="timeline-container">
+                    <!-- 通过JS渲染路线大纲 -->
+                </div>
+            </div>
+        </div>
+
+        <!-- 控制栏（强制常驻底部，不被内容挤压） -->
+        <div class="p-4 border-t border-slate-800 bg-slate-950/90 space-y-3 shrink-0">
+            <div class="flex items-center justify-between">
+                <!-- 播放/暂停 -->
+                <button id="btn-play-pause" class="flex-1 mr-3 py-2.5 px-4 bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-500 hover:to-teal-400 active:scale-95 text-white text-xs md:text-sm font-bold rounded-xl shadow-lg transition-all duration-150 flex items-center justify-center gap-2 min-h-[44px]">
+                    <i class="fa-solid fa-play" id="icon-play"></i>
+                    <span id="text-play">开始模拟旅行</span>
+                </button>
+                <!-- 重置 -->
+                <button id="btn-restart" class="p-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl border border-slate-700/50 text-slate-300 hover:text-white transition-colors min-h-[44px] min-w-[44px] flex items-center justify-center" title="回到起点">
+                    <i class="fa-solid fa-rotate-right"></i>
+                </button>
+            </div>
+
+            <!-- 控制滑块 & 速度调节 -->
+            <div class="space-y-1">
+                <div class="flex items-center justify-between text-[10px] text-slate-400">
+                    <span>前进速度倍率:</span>
+                    <span id="speed-label" class="font-bold text-blue-400">8x 极速疾驰</span>
+                </div>
+                <input type="range" id="slider-speed" min="1" max="25" value="8" class="w-full h-1 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-blue-500 py-1">
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+                <!-- 视角锁定开关 -->
+                <label class="relative inline-flex items-center cursor-pointer select-none">
+                    <input type="checkbox" id="chk-lock" class="sr-only peer" checked>
+                    <div class="w-8 h-4 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-600"></div>
+                    <span class="ml-1.5 text-[10px] font-semibold text-slate-400 peer-checked:text-slate-200">镜头跟随</span>
+                </label>
+
+                <!-- 声音开关 -->
+                <button id="btn-audio" class="text-[10px] text-slate-400 hover:text-slate-200 flex items-center gap-1 px-2 py-1 rounded bg-slate-900 border border-slate-800 transition-colors min-h-[30px]">
+                    <i class="fa-solid fa-volume-high text-blue-400" id="audio-icon"></i>
+                    <span id="audio-label">声音开启</span>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 右侧大地图区域（在移动端占高50%自适应） -->
+    <main class="flex-1 h-[50vh] md:h-screen relative">
+        <div id="map" class="h-full w-full"></div>
+
+        <!-- 浮动的地图类型切换层（移动端自适应收缩，保持大按钮触控） -->
+        <div class="absolute top-3 right-3 z-[1000]">
+            <div class="bg-slate-900/95 backdrop-blur-md p-1 rounded-xl border border-slate-800 shadow-2xl flex flex-row gap-0.5">
+                <button id="layer-dark" class="px-2 py-1.5 text-[10px] font-bold rounded-lg bg-blue-600 text-white transition-all duration-200 flex items-center gap-1">
+                    <i class="fa-solid fa-moon"></i><span class="hidden sm:inline">暗黑极简</span>
+                </button>
+                <button id="layer-satellite" class="px-2 py-1.5 text-[10px] font-bold rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-all duration-200 flex items-center gap-1">
+                    <i class="fa-solid fa-earth-asia"></i><span class="hidden sm:inline">实景卫星</span>
+                </button>
+                <button id="layer-light" class="px-2 py-1.5 text-[10px] font-bold rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-all duration-200 flex items-center gap-1">
+                    <i class="fa-solid fa-sun"></i><span class="hidden sm:inline">极简淡白</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- 当前路径大纲水印提示 -->
+        <div class="absolute bottom-4 right-4 z-[1000] bg-slate-950/85 backdrop-blur-md px-3 py-2.5 rounded-xl border border-slate-800/80 shadow-2xl pointer-events-none hidden lg:block max-w-xs">
+            <h4 class="text-[10px] font-bold text-slate-400 mb-1"><i class="fa-solid fa-route text-cyan-400 mr-1.5"></i>路线核心分叉详情</h4>
+            <div class="text-[10px] text-slate-300 space-y-1 font-semibold">
+                <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">成都 ↔ 乐山大佛</span>
+                    <span class="text-slate-500 text-[9px]">探秘岷江古水</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0.5 rounded bg-pink-500/10 text-pink-400 border border-pink-500/20">理塘 ↔ 稻城亚丁</span>
+                    <span class="text-slate-500 text-[9px]">朝圣蓝色星球净土</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0.5 rounded bg-teal-500/10 text-teal-400 border border-teal-500/20">拉萨 ↔ 羊卓雍措</span>
+                    <span class="text-slate-500 text-[9px]">探寻藏地圣洁碧玉</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="px-1 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20">格尔木 → 哈密 → 乌鲁木齐</span>
+                    <span class="text-slate-500 text-[9px]">穿越魔鬼戈壁公路</span>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 高级感爆表的游戏通关级结算弹窗 (代替原生alert) -->
+    <div id="congrats-modal" class="fixed inset-0 bg-slate-950/85 backdrop-blur-md z-[2000] flex items-center justify-center hidden opacity-0 transition-all duration-500">
+        <div class="bg-gradient-to-b from-slate-900 to-slate-950 border border-teal-500/40 p-6 md:p-8 rounded-3xl max-w-sm md:max-w-md text-center shadow-[0_0_50px_rgba(20,184,166,0.3)] relative mx-4">
+            <div class="absolute -top-10 left-1/2 -translate-x-1/2 h-20 w-20 md:h-24 md:w-24 rounded-full bg-gradient-to-tr from-teal-500 to-emerald-400 flex items-center justify-center shadow-[0_0_30px_#14b8a6] border-4 border-slate-950">
+                <i class="fa-solid fa-trophy text-slate-950 text-2xl md:text-3xl"></i>
+            </div>
+            <div class="mt-10 space-y-4">
+                <h3 class="text-xl md:text-2xl font-black bg-clip-text text-transparent bg-gradient-to-r from-teal-400 to-emerald-400">大功告成！荣归北京</h3>
+                <p class="text-xs md:text-sm text-slate-300 leading-relaxed">
+                    您已历时整整 <span class="text-teal-400 font-bold">30天</span>，成功驱车跨越了超过 <span class="text-teal-400 font-bold" id="modal-total-distance">15,000</span> 公里的奇迹版华夏大环线！
+                </p>
+                <div class="bg-slate-900/80 p-3.5 rounded-xl border border-slate-800 text-left text-[11px] text-slate-400 space-y-1.5">
+                    <div>🏆 <span class="text-slate-200 font-semibold">进藏秘境</span>：成都-乐山大佛、理塘-稻城亚丁、拉萨-羊卓雍措 完美落幕！</div>
+                    <div>🌵 <span class="text-slate-200 font-semibold">天山戈壁</span>：突破格尔木-哈密魔鬼城，横扫乌鲁木齐-敦煌！</div>
+                    <div>🏞️ <span class="text-slate-200 font-semibold">历史回响</span>：历经丝路戈壁、大漠黄沙与黄土高原！</div>
+                </div>
+                <button id="btn-close-modal" class="w-full py-3 bg-gradient-to-r from-teal-500 to-emerald-400 hover:from-teal-400 hover:to-emerald-300 active:scale-95 text-slate-950 font-black text-sm rounded-xl shadow-lg transition-all duration-150 min-h-[44px]">
+                    不虚此行，重温精彩
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 核心旅行节点数据定义 (含重磅岔路) ---
+        const stops = [
+            { id: 0, name: "北京", coords: [39.9042, 116.4074], desc: "旅程始发地，整理行囊，检查车况。我们将横跨半个中国，征服壮丽的318川藏线与大西北，完成这场人生大环线挑战。", days: "第 1 天", elevation: 44, highlight: "故宫、南锣鼓巷、北京烤鸭", icon: "fa-university" },
+            { id: 1, name: "西安", coords: [34.3415, 108.9401], desc: "千年古都，古丝绸之路起点。品尝肉夹馍、肉丸胡辣汤，迎着城墙上的微风，感悟秦汉唐的历史沧桑。", days: "第 2-3 天", elevation: 400, highlight: "秦始皇兵马俑、钟鼓楼、羊肉泡馍", icon: "fa-landmark" },
+            { id: 2, name: "成都", coords: [30.5723, 104.0665], desc: "天府之国，慢节奏的天堂。在这里我们将向南拐入第一条岔路，前往乐山瞻仰世界第一石刻大佛，再重回成都整装进藏。", days: "第 4-5 天", elevation: 500, highlight: "宽窄巷子、都江堰、九宫格火锅", icon: "fa-face-smile" },
+            { id: 3, name: "乐山 (岔路)", coords: [29.5630, 103.7613], desc: "探访乐山大佛。依山凿成，临江危坐。饱览大佛雄姿与岷江、大渡河、青衣江三江汇流。享受乐山甜皮鸭、豆腐脑的美味。", days: "第 6 天", elevation: 360, highlight: "乐山大佛、峨眉山、甜皮鸭、豆腐脑", icon: "fa-eye" },
+            { id: 4, name: "成都 (重聚)", coords: [30.5723, 104.0665], desc: "折返回成都，做进藏前的最后设备点检。备足高反药品及保暖衣物，明日向川藏线天险进发！", days: "第 7 天", elevation: 500, highlight: "锦里古街、老茶馆听戏", icon: "fa-repeat" },
+            { id: 5, name: "折多山(康定)", coords: [30.0552, 101.9638], desc: "正式进藏！翻越人称‘康巴第一关’的折多山（垭口海拔4298米），感受高寒大风，宣告征服青藏高原之旅拉开序幕。", days: "第 8 天", elevation: 4298, highlight: "折多山垭口、康定情歌广场", icon: "fa-mountain" },
+            { id: 6, name: "理塘", coords: [29.9961, 100.2685], desc: "‘世界高城’，雪山环抱中的天空之城。我们将在这里向南切入第二条绝美岔路，探访雪山净土——稻城亚丁！", days: "第 9 天", elevation: 4014, highlight: "勒通古镇·微型博物馆、无量河", icon: "fa-cloud" },
+            { id: 7, name: "稻城亚丁 (岔路)", coords: [29.0375, 100.2785], desc: "蓝色星球上的最后一片净土。徒步朝圣夏诺多吉、央迈勇、仙乃日三神山，探寻高山海子五色海与牛奶海的极致纯净。", days: "第 10-11 天", elevation: 3900, highlight: "牛奶海、五色海、冲古寺、洛绒牛场", icon: "fa-gem" },
+            { id: 8, name: "理塘 (归队)", coords: [29.9961, 100.2685], desc: "从世外桃源亚丁平安折返回理塘。休整一夜、吸氧适应，准备克服318川藏线后续更雄奇的高峰和怒江天险。", days: "第 12 天", elevation: 4014, highlight: "毛垭大草原自驾、川藏肉干", icon: "fa-repeat" },
+            { id: 9, name: "林芝", coords: [29.6524, 94.3610], desc: "西藏江南。温润的印度洋暖湿气流顺着雅鲁藏布大峡谷涌入，雪山之下开满桃花。壮丽的南迦巴瓦峰在云雾中若隐若现。", days: "第 13-14 天", elevation: 3000, highlight: "南迦巴瓦峰、巴松措、石锅鸡", icon: "fa-tree" },
+            { id: 10, name: "拉萨", coords: [29.6525, 91.1172], desc: "朝思暮想的圣城！当布达拉宫的金顶展展现出来时，满身疲惫烟消云散。在朝圣羊卓雍措圣湖前，我们将在这里短暂安顿。", days: "第 15-16 天", elevation: 3650, highlight: "布达拉宫、大昭寺、八廓街、甜茶", icon: "fa-gopuram" },
+            { id: 11, name: "羊卓雍措 (岔路)", coords: [29.1952, 90.7123], desc: "探秘藏南碧玉湖——羊卓雍措。湖面海拔达4441米，静静蜿蜒在群山中，从冈巴拉山口俯瞰，如同一条深蓝色丝带飘落人间。", days: "第 17 天", elevation: 4441, highlight: "羊湖观景台、碧玉湖面、冈巴拉雪山", icon: "fa-droplet" },
+            { id: 12, name: "拉萨 (重聚)", coords: [29.6525, 91.1172], desc: "重归拉萨。吸收圣湖的灵气与宁静，我们将进行最艰苦的青藏公路攻坚。翻越唐古拉山口，在格尔木完成高原本色征服！", days: "第 18 天", elevation: 3650, highlight: "宗角禄康公园、藏面", icon: "fa-repeat" },
+            { id: 13, name: "格尔木", coords: [36.4024, 94.9033], desc: "走青藏线向北，越过生命禁区可可西里。抵达格尔木后，我们将开辟惊险荒蛮新公路——北上直插大戈壁跨入新疆哈密！", days: "第 19-20 天", elevation: 2780, highlight: "昆仑山口、可可西里、茶卡盐湖支线", icon: "fa-road" },
+            { id: 14, name: "哈密 (跨越)", coords: [42.8184, 93.5149], desc: "新疆东大门。我们驾车横穿戈壁，品尝最纯正清香的哈密瓜，探秘五堡魔鬼城的雅丹地貌，聆听风沙在城堡缝隙中的嘶吼。", days: "第 21-22 天", elevation: 738, highlight: "哈密王陵、哈密瓜、魔鬼城雅丹", icon: "fa-moon" },
+            { id: 15, name: "乌鲁木齐", coords: [43.7928, 87.6177], desc: "抵达大美新疆首府。大巴扎里琳琅满目的手工艺品、香气四溢的烤羊肉、甘甜的葡萄干勾人心魄。在此饱餐并作战略休整。", days: "第 23-24 天", elevation: 800, highlight: "新疆国际大巴扎、天山天池、手抓饭", icon: "fa-tent" },
+            { id: 16, name: "敦煌", coords: [40.1421, 94.6618], desc: "大漠黄沙，驼铃悠悠。莫高窟惊艳世界的千年壁画是中西文明交融的结晶；鸣沙山月牙泉静静诉说着‘沙水共生’的自然奇迹。", days: "第 25-26 天", elevation: 1138, highlight: "莫高窟壁画、鸣沙山月牙泉、驴肉黄面", icon: "fa-scroll" },
+            { id: 17, name: "青海湖", coords: [36.9022, 100.2452], desc: "高原上的一面巨大宝镜。澄澈蔚蓝的湖水在天际处与天空连成一线，夏日时分金黄油菜花铺满湖畔，风景如画，纯净无暇。", days: "第 27 天", elevation: 3196, highlight: "二郎剑景区、黑马河日出", icon: "fa-water" },
+            { id: 18, name: "西宁", coords: [36.6231, 101.7789], desc: "青海省会。塔尔寺精美绝伦的酥油花令人叹为观止，这里是西北民族文化的交会点，晚上必须点一份肥美的手抓羊肉犒劳自己。", days: "第 28 天", elevation: 2261, highlight: "塔尔寺、东关清真大寺、老酸奶", icon: "fa-place-of-worship" },
+            { id: 19, name: "绥德", coords: [37.5005, 110.2612], desc: "陕北黄土高原名州。千沟万壑的黄土地孕育了豪迈粗犷的绥德石雕与嘹亮的陕北民歌，回味无穷的历史厚重感铺面而来。", days: "第 29 天", elevation: 850, highlight: "绥德石魂广场、黄土文化、糜子碗托", icon: "fa-guitar" },
+            { id: 20, name: "北京", coords: [39.9042, 116.4074], desc: "荣归帝都！历时 30 天，完成超越一万五千公里的伟大分岔路探秘与极限合围。跨越五湖四海，留存一生的最宝贵记忆完美谢幕。", days: "第 30 天", elevation: 44, highlight: "温暖的家、丰盛的团圆饭", icon: "fa-house-chimney" }
+        ];
+
+        // --- 核心路由微调锚点 ---
+        const routeWaypoints = [
+            // 北京 -> 西安
+            [39.9042, 116.4074, 44], 
+            [38.0454, 114.5024, 80], // 石家庄
+            [37.8706, 112.5488, 800], // 太原
+            [36.0841, 111.5189, 450], // 临汾
+            [34.3415, 108.9401, 400], // 西安 (Stop 1)
+            
+            // 西安 -> 成都
+            [33.0716, 107.0264, 500], // 汉中
+            [32.4354, 105.8297, 480], // 广元
+            [31.4354, 104.7297, 490], // 绵阳
+            [30.5723, 104.0665, 500], // 成都 (Stop 2)
+            
+            // 成都 -> 乐山 (岔路往返)
+            [30.0456, 103.8542, 420], // 眉山
+            [29.5630, 103.7613, 360], // 乐山 (Stop 3 - Detour)
+            [30.0456, 103.8542, 420], // 眉山
+            [30.5723, 104.0665, 500], // 成都 (Stop 4 - Return)
+            
+            // 成都 -> 折多山 (318国道段)
+            [29.9803, 102.9981, 600], // 雅安
+            [29.9001, 102.2301, 1300], // 泸定
+            [30.0552, 101.9638, 4298], // 折多山 (Stop 5)
+            
+            // 折多山 -> 理塘 (318国道段)
+            [30.0495, 101.1211, 2560], // 雅江
+            [29.9961, 100.2685, 4014], // 理塘 (Stop 6)
+            
+            // 理塘 -> 稻城亚丁 (岔路往返)
+            [29.5312, 100.3111, 3750], // 稻城县
+            [29.0375, 100.2785, 3900], // 亚丁 (Stop 7 - Detour)
+            [29.5312, 100.3111, 3750], // 稻城县
+            [29.9961, 100.2685, 4014], // 理塘 (Stop 8 - Return)
+            
+            // 理塘 -> 林芝 (318国道核心天险段)
+            [30.0039, 99.0044, 2580],  // 巴塘
+            [29.7314, 98.5976, 3870],  // 芒康
+            [29.6738, 97.2345, 3280],  // 八宿 (怒江72拐)
+            [29.8591, 95.7712, 2750],  // 波密
+            [29.6524, 94.3610, 3000],  // 林芝 (Stop 9)
+            
+            // 林芝 -> 拉萨 (林拉公路段)
+            [29.8391, 93.1232, 3500],  // 工布江达
+            [29.6525, 91.1172, 3650],  // 拉萨 (Stop 10)
+            
+            // 拉萨 -> 羊卓雍措 (岔路往返)
+            [29.3521, 90.9121, 3600],  // 贡嘎
+            [29.1952, 90.7123, 4441],  // 羊卓雍措 (Stop 11 - Detour)
+            [29.3521, 90.9121, 3600],  // 贡嘎
+            [29.6525, 91.1172, 3650],  // 拉萨 (Stop 12 - Return)
+            
+            // 拉萨 -> 格尔木 (109国道青藏公路)
+            [30.4851, 91.0901, 4200],  // 当雄
+            [31.4764, 92.0169, 4500],  // 那曲
+            [32.2612, 91.6811, 4800],  // 安多
+            [32.8812, 92.3512, 5231],  // 唐古拉山口
+            [34.2181, 92.4389, 4530],  // 沱沱河
+            [35.2181, 93.0812, 4600],  // 五道梁
+            [36.4024, 94.9033, 2780],  // 格尔木 (Stop 13)
+            
+            // 格尔木 -> 哈密 (横切戈壁自驾通道)
+            [37.8512, 95.3611, 3100],  // 大柴旦
+            [39.6382, 94.3211, 2900],  // 阿克塞
+            [40.5211, 95.7822, 1100],  // 瓜州
+            [42.8184, 93.5149, 738],   // 哈密 (Stop 14 - Detour Map Change)
+            
+            // 哈密 -> 乌鲁木齐 (连霍段)
+            [42.9514, 89.1895, -154],  // 吐鲁番
+            [42.7912, 88.6311, 10],    // 托克逊
+            [43.7928, 87.6177, 800],   // 乌鲁木齐 (Stop 15)
+            
+            // 乌鲁木齐 -> 敦煌
+            [42.7912, 88.6311, 10],    // 托克逊
+            [42.9514, 89.1895, -154],  // 吐鲁番
+            [42.8184, 93.5149, 738],   // 哈密 (旁路)
+            [40.5211, 95.7822, 1100],  // 瓜州
+            [40.1421, 94.6618, 1138],  // 敦煌 (Stop 16)
+            
+            // 敦煌 -> 青海湖 (翻山越岭)
+            [39.6382, 94.3211, 2900],  // 阿克塞
+            [37.8512, 95.3611, 3100],  // 大柴旦
+            [37.3694, 97.3612, 2980],  // 德令哈
+            [36.7912, 99.0812, 3100],  // 茶卡盐湖
+            [36.9022, 100.2452, 3196], // 青海湖 (Stop 17)
+            
+            // 青海湖 -> 西宁
+            [36.6812, 101.2512, 2500], // 湟源
+            [36.6231, 101.7789, 2261], // 西宁 (Stop 18)
+            
+            // 西宁 -> 绥德 (横过黄土高坡)
+            [36.0611, 103.8343, 1500], // 兰州
+            [35.5812, 104.6212, 1800], // 定西
+            [35.5412, 106.6712, 1400], // 平凉
+            [36.5812, 109.4712, 950],  // 延安
+            [37.5005, 110.2612, 850],  // 绥德 (Stop 19)
+            
+            // 绥德 -> 北京
+            [37.2612, 111.7812, 750],  // 汾阳
+            [37.8706, 112.5488, 800],  // 太原
+            [38.0454, 114.5024, 80],   // 石家庄
+            [39.9042, 116.4074, 44]    // 北京 (Stop 20)
+        ];
+
+        // --- 地图底图定义 ---
+        const mapLayers = {
+            dark: L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 20 }),
+            light: L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20 }),
+            satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 18,
+                attribution: 'Tiles &copy; Esri &mdash; Source: Esri, i-cubed, USDA, USGS'
+            })
+        };
+
+        // 初始化 Leaflet 地图
+        const map = L.map('map', {
+            center: [36.0, 104.0], 
+            zoom: 4,
+            zoomControl: false, // 移动端优化：禁用默认左上角，改由右侧浮动组件管理
+            layers: [mapLayers.dark] 
+        });
+
+        // 绑定底图切换
+        const btnDark = document.getElementById('layer-dark');
+        const btnSatellite = document.getElementById('layer-satellite');
+        const btnLight = document.getElementById('layer-light');
+
+        function switchLayer(selected) {
+            const layersConfig = [
+                { id: 'dark', btn: btnDark, lyr: mapLayers.dark },
+                { id: 'satellite', btn: btnSatellite, lyr: mapLayers.satellite },
+                { id: 'light', btn: btnLight, lyr: mapLayers.light }
+            ];
+            
+            layersConfig.forEach(item => {
+                if (item.id === selected) {
+                    map.addLayer(item.lyr);
+                    item.btn.className = "px-2 py-1.5 text-[10px] font-bold rounded-lg bg-blue-600 text-white transition-all duration-200 flex items-center gap-1";
+                } else {
+                    map.removeLayer(item.lyr);
+                    item.btn.className = "px-2 py-1.5 text-[10px] font-bold rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-all duration-200 flex items-center gap-1";
+                }
+            });
+        }
+
+        btnDark.addEventListener('click', () => switchLayer('dark'));
+        btnSatellite.addEventListener('click', () => switchLayer('satellite'));
+        btnLight.addEventListener('click', () => switchLayer('light'));
+
+        // --- 路线平滑插值算法 ---
+        let fineRoutePoints = [];
+        let cumulativeDistance = 0;
+
+        function getDistanceKm(coord1, coord2) {
+            const R = 6371; 
+            const lat1 = coord1[0] * Math.PI / 180;
+            const lat2 = coord2[0] * Math.PI / 180;
+            const dLat = (coord2[0] - coord1[0]) * Math.PI / 180;
+            const dLng = (coord2[1] - coord1[1]) * Math.PI / 180;
+            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
+                      Math.cos(lat1) * Math.cos(lat2) *
+                      Math.sin(dLng/2) * Math.sin(dLng/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c;
+        }
+
+        // 依据各路段里程高密插值。同时过渡高差。
+        for (let i = 0; i < routeWaypoints.length - 1; i++) {
+            const current = routeWaypoints[i];
+            const next = routeWaypoints[i+1];
+            const segDist = getDistanceKm(current, next);
+            
+            const numSteps = Math.max(10, Math.floor(segDist / 6)); 
+            for (let s = 0; s < numSteps; s++) {
+                const ratio = s / numSteps;
+                const interpLat = current[0] + (next[0] - current[0]) * ratio;
+                const interpLng = current[1] + (next[1] - current[1]) * ratio;
+                const interpElev = Math.round(current[2] + (next[2] - current[2]) * ratio);
+
+                fineRoutePoints.push({
+                    coords: [interpLat, interpLng],
+                    distance: cumulativeDistance,
+                    elevation: interpElev
+                });
+
+                cumulativeDistance += (segDist / numSteps);
+            }
+        }
+        // 最末终点
+        fineRoutePoints.push({
+            coords: routeWaypoints[routeWaypoints.length - 1].slice(0, 2),
+            distance: cumulativeDistance,
+            elevation: stops[stops.length - 1].elevation
+        });
+
+        // --- 构建左侧高山海拔迷你剖面图 ---
+        const elevChart = document.getElementById('elevation-chart');
+        const maxElev = 5500;
+        stops.forEach((stop, index) => {
+            const heightPercent = (stop.elevation / maxElev) * 100;
+            const bar = document.createElement('div');
+            bar.className = "flex-1 bg-gradient-to-t from-amber-600/30 via-amber-500/50 to-amber-400 rounded-t-sm group relative cursor-pointer min-h-[4px]";
+            bar.style.height = `${Math.max(6, heightPercent)}%`;
+            bar.innerHTML = `
+                <div class="absolute bottom-full left-1/2 transform -translate-x-1/2 bg-slate-950 border border-slate-800 text-[9px] py-1 px-1.5 rounded opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap z-50 shadow-xl">
+                    ${stop.name}: ${stop.elevation}m
+                </div>
+            `;
+            bar.addEventListener('click', () => jumpToStop(index));
+            elevChart.appendChild(bar);
+        });
+
+        // --- 渲染左侧大纲进度表 ---
+        const timeline = document.getElementById('timeline-container');
+        stops.forEach((stop, index) => {
+            const item = document.createElement('div');
+            const isDetour = stop.name.includes("岔路") || stop.name.includes("重聚") || stop.name.includes("归队") || stop.name.includes("跨越");
+            const highlightColor = isDetour ? "text-amber-400 group-hover:text-amber-300" : "text-slate-200 group-hover:text-blue-400";
+            
+            item.className = "relative flex items-start gap-3 cursor-pointer group";
+            item.id = `timeline-node-${index}`;
+            item.innerHTML = `
+                <!-- 小圆点 -->
+                <div class="absolute -left-[30px] top-1.5 h-3 w-3 rounded-full border-2 border-slate-800 bg-slate-950 group-hover:border-blue-500 flex items-center justify-center transition-all duration-300" id="dot-${index}">
+                    <div class="h-1 w-1 rounded-full bg-slate-800" id="inner-dot-${index}"></div>
+                </div>
+                <!-- 文本信息 -->
+                <div class="flex-1 bg-slate-950/20 hover:bg-slate-800/20 p-2 rounded-lg border border-transparent hover:border-slate-800 transition-all duration-200">
+                    <div class="flex items-center justify-between mb-0.5">
+                        <span class="text-[11px] font-bold ${highlightColor} transition-colors">${index + 1}. ${stop.name}</span>
+                        <span class="text-[9px] font-semibold text-slate-500">${stop.days}</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400 line-clamp-1">${stop.highlight}</p>
+                </div>
+            `;
+            item.addEventListener('click', () => jumpToStop(index));
+            timeline.appendChild(item);
+        });
+
+        // --- 时序状态机映射：预先测算各停靠点在 fineRoutePoints 序列中的局部最优索引 ---
+        const stopRouteIndices = [];
+        let searchCursorIdx = 0;
+        
+        stops.forEach((stop, stopIdx) => {
+            let bestIdx = searchCursorIdx;
+            let minDistance = Infinity;
+
+            for (let i = searchCursorIdx; i < fineRoutePoints.length; i++) {
+                const dist = getDistanceKm(fineRoutePoints[i].coords, stop.coords);
+                if (dist < minDistance) {
+                    minDistance = dist;
+                    bestIdx = i;
+                } else if (dist > minDistance && minDistance < 50) {
+                    break;
+                }
+            }
+            stopRouteIndices.push(bestIdx);
+            searchCursorIdx = Math.max(0, bestIdx - 8);
+        });
+
+        // --- 地图城市标点渲染 (Markers) ---
+        const stopMarkers = [];
+        
+        function createStopIcon(stop, isComplete = false, isActive = false) {
+            let pulseClass = "";
+            let scaleClass = "scale-90";
+            
+            const isDetour = stop.name.includes("岔路") || stop.name.includes("重聚") || stop.name.includes("归队") || stop.name.includes("跨越");
+
+            if (isActive) {
+                pulseClass = isDetour ? "pulse-effect bg-amber-500 shadow-[0_0_15px_#f59e0b]" : "pulse-effect bg-blue-500/80 shadow-[0_0_15px_#3b82f6]";
+                scaleClass = "scale-110";
+            } else if (isComplete) {
+                pulseClass = isDetour ? "bg-amber-600/80" : "bg-emerald-500";
+            } else {
+                pulseClass = "bg-slate-800 border border-slate-700";
+            }
+
+            const html = `
+                <div class="flex flex-col items-center justify-center ${scaleClass} transition-all duration-300">
+                    <div class="h-6 w-6 md:h-8 md:w-8 rounded-full flex items-center justify-center text-white ${pulseClass}">
+                        <i class="fa-solid ${stop.icon} text-[10px] md:text-2xs"></i>
+                    </div>
+                    <div class="mt-0.5 px-1 py-0.5 rounded bg-slate-950/90 border border-slate-800 text-[8px] md:text-3xs font-bold text-slate-100 whitespace-nowrap shadow-md">
+                        ${stop.name}
+                    </div>
+                </div>
+            `;
+            
+            return L.divIcon({
+                html: html,
+                className: '',
+                iconSize: [40, 50],
+                iconAnchor: [20, 25]
+            });
+        }
+
+        // 初始化渲染城市大纲节点到地图上
+        stops.forEach((stop, index) => {
+            const marker = L.marker(stop.coords, {
+                icon: createStopIcon(stop, index === 0, index === 0)
+            }).addTo(map);
+
+            marker.bindPopup(`
+                <div class="p-2 text-slate-100 bg-slate-950 rounded-lg max-w-[200px]">
+                    <div class="flex items-center justify-between mb-1 gap-2">
+                        <span class="font-bold text-xs text-cyan-400">${stop.name}</span>
+                        <span class="text-[9px] text-slate-500 bg-slate-900 px-1.5 py-0.5 rounded">${stop.days}</span>
+                    </div>
+                    <div class="text-[10px] text-slate-400 mb-1.5 font-semibold">海拔高度: <span class="text-amber-400">${stop.elevation}m</span></div>
+                    <p class="text-[10px] text-slate-300 mb-1.5 line-clamp-3 leading-normal">${stop.desc}</p>
+                    <div class="text-[9px] text-teal-400 border-t border-slate-900 pt-1"><i class="fa-solid fa-sparkles mr-1"></i>${stop.highlight}</div>
+                </div>
+            `, {
+                closeButton: false,
+                className: 'custom-popup-box'
+            });
+
+            marker.on('click', () => {
+                jumpToStop(index);
+            });
+
+            stopMarkers.push(marker);
+        });
+
+        // 注入高颜值气泡样式
+        const stylePopup = document.createElement('style');
+        stylePopup.innerHTML = `
+            .leaflet-popup-content-wrapper {
+                background: rgba(15, 23, 42, 0.95) !important;
+                border: 1px solid rgba(51, 65, 85, 0.8) !important;
+                border-radius: 12px !important;
+                box-shadow: 0 10px 30px rgba(0,0,0,0.5) !important;
+            }
+            .leaflet-popup-tip {
+                background: rgba(15, 23, 42, 0.95) !important;
+                border: 1px solid rgba(51, 65, 85, 0.8) !important;
+            }
+        `;
+        document.head.appendChild(stylePopup);
+
+        // --- 路线渲染 (总线与流动车辆轨迹) ---
+        const totalPlanLineCoords = fineRoutePoints.map(p => p.coords);
+        const totalPlanLine = L.polyline(totalPlanLineCoords, {
+            color: '#475569',
+            weight: 3,
+            opacity: 0.8,
+            dashArray: '8, 8'
+        }).addTo(map);
+
+        const completedLine = L.polyline([], {
+            color: '#10b981', 
+            weight: 4,
+            opacity: 0.95
+        }).addTo(map);
+
+        const activePlanLine = L.polyline(totalPlanLineCoords, {
+            color: '#3b82f6', 
+            weight: 2,
+            opacity: 0.3,
+            className: 'route-path-flow'
+        }).addTo(map);
+
+        const travelerIcon = L.divIcon({
+            html: `
+                <div class="relative flex items-center justify-center animate-bounce" style="animation-duration: 2s;">
+                    <div class="absolute h-8 w-8 bg-teal-400/30 rounded-full animate-ping" style="animation-duration: 1.5s;"></div>
+                    <div class="h-6 w-6 bg-gradient-to-tr from-teal-500 to-emerald-400 rounded-full flex items-center justify-center shadow-[0_0_10px_#2dd4bf] border border-white">
+                        <i class="fa-solid fa-car-side text-[10px] text-slate-950"></i>
+                    </div>
+                </div>
+            `,
+            className: '',
+            iconSize: [30, 30],
+            iconAnchor: [15, 15]
+        });
+
+        const travelerMarker = L.marker(stops[0].coords, {
+            icon: travelerIcon,
+            zIndexOffset: 1000
+        }).addTo(map);
+
+        // --- Web Audio 电子音效合成器 ---
+        let audioEnabled = true;
+        const btnAudio = document.getElementById('btn-audio');
+        const audioIcon = document.getElementById('audio-icon');
+        const audioLabel = document.getElementById('audio-label');
+
+        btnAudio.addEventListener('click', () => {
+            audioEnabled = !audioEnabled;
+            if (audioEnabled) {
+                audioIcon.className = "fa-solid fa-volume-high text-blue-400";
+                audioLabel.innerText = "声音开启";
+            } else {
+                audioIcon.className = "fa-solid fa-volume-xmark text-slate-500";
+                audioLabel.innerText = "声音已静音";
+            }
+        });
+
+        function playArrivalSound() {
+            if (!audioEnabled) return;
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (!AudioContext) return;
+                const ctx = new AudioContext();
+                const now = ctx.currentTime;
+                
+                const osc1 = ctx.createOscillator();
+                const gain1 = ctx.createGain();
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(523.25, now); 
+                osc1.frequency.exponentialRampToValueAtTime(880, now + 0.15); 
+                gain1.gain.setValueAtTime(0.08, now);
+                gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
+                
+                osc1.connect(gain1);
+                gain1.connect(ctx.destination);
+                osc1.start(now);
+                osc1.stop(now + 0.4);
+
+                const osc2 = ctx.createOscillator();
+                const gain2 = ctx.createGain();
+                osc2.type = 'sine';
+                osc2.frequency.setValueAtTime(1046.50, now + 0.1); 
+                gain2.gain.setValueAtTime(0.05, now + 0.1);
+                gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+
+                osc2.connect(gain2);
+                gain2.connect(ctx.destination);
+                osc2.start(now + 0.1);
+                osc2.stop(now + 0.5);
+            } catch (err) {
+                console.warn("AudioContext 播放异常:", err);
+            }
+        }
+
+        // --- 核心播放状态控制器 ---
+        let currentStepIdx = 0; 
+        let isPlaying = false;
+        let animationTimer = null;
+        let simulationSpeed = 8; 
+        let lastPassedStopIndex = 0; 
+
+        const btnPlayPause = document.getElementById('btn-play-pause');
+        const iconPlay = document.getElementById('icon-play');
+        const textPlay = document.getElementById('text-play');
+        const btnRestart = document.getElementById('btn-restart');
+        const sliderSpeed = document.getElementById('slider-speed');
+        const speedLabel = document.getElementById('speed-label');
+        const chkLock = document.getElementById('chk-lock');
+
+        const statCity = document.getElementById('stat-city');
+        const statElevation = document.getElementById('stat-elevation');
+        const statDistance = document.getElementById('stat-distance');
+        const statDays = document.getElementById('stat-days');
+
+        const cardTag = document.getElementById('card-tag');
+        const cardTitle = document.getElementById('card-title');
+        const cardDesc = document.getElementById('card-desc');
+        const cardHighlights = document.getElementById('card-highlights');
+
+        const congratsModal = document.getElementById('congrats-modal');
+        const btnCloseModal = document.getElementById('btn-close-modal');
+        const modalTotalDistance = document.getElementById('modal-total-distance');
+
+        // 滑动条控制速度
+        sliderSpeed.addEventListener('input', (e) => {
+            simulationSpeed = parseInt(e.target.value);
+            let speedText = "匀速前进";
+            if (simulationSpeed >= 5 && simulationSpeed <= 10) speedText = "疾驰狂飙";
+            if (simulationSpeed > 10 && simulationSpeed <= 18) speedText = "极限狂野";
+            if (simulationSpeed > 18) speedText = "光速穿梭";
+            speedLabel.innerText = `${simulationSpeed}x ${speedText}`;
+        });
+
+        btnPlayPause.addEventListener('click', () => {
+            if (isPlaying) {
+                pauseAnimation();
+            } else {
+                startAnimation();
+            }
+        });
+
+        btnRestart.addEventListener('click', () => {
+            pauseAnimation();
+            currentStepIdx = 0;
+            lastPassedStopIndex = 0;
+            updateVehiclePosition(true);
+            map.setView(stops[0].coords, 5);
+        });
+
+        function startAnimation() {
+            isPlaying = true;
+            iconPlay.className = "fa-solid fa-pause";
+            textPlay.innerText = "暂停模拟";
+            btnPlayPause.className = "flex-1 mr-3 py-2.5 px-4 bg-gradient-to-r from-amber-600 to-rose-500 hover:from-amber-500 hover:to-rose-400 active:scale-95 text-white text-xs md:text-sm font-bold rounded-xl shadow-lg transition-all duration-150 flex items-center justify-center gap-2 min-h-[44px]";
+            animateStep();
+        }
+
+        function pauseAnimation() {
+            isPlaying = false;
+            iconPlay.className = "fa-solid fa-play";
+            textPlay.innerText = "继续探索";
+            btnPlayPause.className = "flex-1 mr-3 py-2.5 px-4 bg-gradient-to-r from-blue-600 to-teal-500 hover:from-blue-500 hover:to-teal-400 active:scale-95 text-white text-xs md:text-sm font-bold rounded-xl shadow-lg transition-all duration-150 flex items-center justify-center gap-2 min-h-[44px]";
+            
+            if (animationTimer) {
+                clearTimeout(animationTimer);
+                animationTimer = null;
+            }
+        }
+
+        function animateStep() {
+            if (!isPlaying) return;
+
+            currentStepIdx += simulationSpeed;
+            
+            if (currentStepIdx >= fineRoutePoints.length) {
+                currentStepIdx = fineRoutePoints.length - 1;
+                updateVehiclePosition();
+                pauseAnimation();
+                
+                playArrivalSound();
+                setTimeout(() => {
+                    modalTotalDistance.innerText = Math.round(fineRoutePoints[fineRoutePoints.length - 1].distance).toLocaleString();
+                    congratsModal.classList.remove('hidden');
+                    setTimeout(() => {
+                        congratsModal.classList.remove('opacity-0');
+                    }, 50);
+                }, 500);
+                return;
+            }
+
+            updateVehiclePosition();
+            animationTimer = setTimeout(animateStep, 100);
+        }
+
+        btnCloseModal.addEventListener('click', () => {
+            congratsModal.classList.add('opacity-0');
+            setTimeout(() => {
+                congratsModal.classList.add('hidden');
+            }, 500);
+            currentStepIdx = 0;
+            lastPassedStopIndex = 0;
+            updateVehiclePosition(true);
+            map.setView(stops[0].coords, 5);
+        });
+
+        // --- 同步核心物理遥测看板与位置渲染 ---
+        function updateVehiclePosition(forceCenter = false) {
+            const currentPointObj = fineRoutePoints[currentStepIdx];
+            const currentCoords = currentPointObj.coords;
+            const curDist = Math.round(currentPointObj.distance);
+            const curElev = currentPointObj.elevation;
+
+            travelerMarker.setLatLng(currentCoords);
+
+            const traveledPoints = fineRoutePoints.slice(0, currentStepIdx + 1).map(p => p.coords);
+            completedLine.setLatLngs(traveledPoints);
+
+            const shouldLock = chkLock.checked;
+            if (shouldLock || forceCenter) {
+                map.setView(currentCoords, map.getZoom(), { animate: true, duration: 0.3 });
+            }
+
+            statDistance.innerText = `${curDist} 公里`;
+            statElevation.innerText = `${curElev} 米`;
+
+            let currentStopIndex = 0;
+            for (let i = 0; i < stopRouteIndices.length; i++) {
+                if (currentStepIdx >= stopRouteIndices[i]) {
+                    currentStopIndex = i;
+                } else {
+                    break;
+                }
+            }
+
+            if (currentStopIndex !== lastPassedStopIndex) {
+                lastPassedStopIndex = currentStopIndex;
+                onStationArrived(currentStopIndex);
+            }
+        }
+
+        // 车辆到达阶段点
+        function onStationArrived(stopIndex) {
+            const stop = stops[stopIndex];
+            playArrivalSound();
+
+            statCity.innerText = stop.name;
+            statDays.innerText = stop.days;
+
+            cardTag.innerText = `第 ${stopIndex + 1} 站 / 共 ${stops.length} 站`;
+            cardTitle.innerText = `${stop.name} · ${stopIndex === 0 ? "起程启航" : (stopIndex === stops.length - 1 ? "圆满完赛" : "精彩旅行")}`;
+            cardDesc.innerText = stop.desc;
+            cardHighlights.innerText = stop.highlight;
+
+            // 刷新地图 Marker
+            stops.forEach((st, idx) => {
+                const marker = stopMarkers[idx];
+                const isComplete = idx <= stopIndex;
+                const isActive = idx === stopIndex;
+                
+                marker.setIcon(createStopIcon(st, isComplete, isActive));
+                
+                if (isActive) {
+                    marker.setZIndexOffset(500);
+                } else {
+                    marker.setZIndexOffset(0);
+                }
+            });
+
+            // 联动左侧大纲并平滑滚动对齐
+            stops.forEach((st, idx) => {
+                const dot = document.getElementById(`dot-${idx}`);
+                const innerDot = document.getElementById(`inner-dot-${idx}`);
+                const node = document.getElementById(`timeline-node-${idx}`);
+                
+                if (idx < stopIndex) {
+                    dot.className = "absolute -left-[30px] top-1.5 h-3 w-3 rounded-full border-2 border-emerald-500 bg-slate-950 flex items-center justify-center transition-all duration-300";
+                    innerDot.className = "h-1 w-1 rounded-full bg-emerald-500";
+                    node.classList.remove("border-blue-500/30", "border-amber-500/30");
+                } else if (idx === stopIndex) {
+                    const isDetour = st.name.includes("岔路") || st.name.includes("重聚") || st.name.includes("归队") || st.name.includes("跨越");
+                    const ringColor = isDetour ? "border-amber-500" : "border-blue-500";
+                    const coreColor = isDetour ? "bg-amber-500" : "bg-blue-500";
+                    const borderFrame = isDetour ? "border-amber-500/30" : "border-blue-500/30";
+
+                    dot.className = `absolute -left-[30px] top-1.5 h-3 w-3 rounded-full border-2 ${ringColor} bg-slate-950 flex items-center justify-center pulse-effect transition-all duration-300`;
+                    innerDot.className = `h-1 w-1 rounded-full ${coreColor}`;
+                    node.classList.add(borderFrame);
+                    
+                    // 滚动至视野区域
+                    node.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                } else {
+                    dot.className = "absolute -left-[30px] top-1.5 h-3 w-3 rounded-full border-2 border-slate-800 bg-slate-950 flex items-center justify-center transition-all duration-300";
+                    innerDot.className = "h-1 w-1 rounded-full bg-slate-800";
+                    node.classList.remove("border-blue-500/30", "border-amber-500/30");
+                }
+            });
+        }
+
+        // 跳转点击
+        function jumpToStop(stopIndex) {
+            currentStepIdx = stopRouteIndices[stopIndex];
+            lastPassedStopIndex = stopIndex;
+            
+            updateVehiclePosition(true);
+            onStationArrived(stopIndex);
+
+            map.flyTo(stops[stopIndex].coords, Math.max(map.getZoom(), 7), { animate: true, duration: 1 });
+        }
+
+        // 初始化网页
+        window.onload = function() {
+            onStationArrived(0);
+            updateVehiclePosition(true);
+            
+            setTimeout(() => {
+                map.fitBounds(totalPlanLine.getBounds(), {
+                    padding: [30, 30]
+                });
+            }, 800);
+        }
+    </script>
+</body>
+</html>
